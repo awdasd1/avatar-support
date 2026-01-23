@@ -28,11 +28,11 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# Configure CORS
+# Configure CORS - Allow all origins for widget embedding
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -50,6 +50,18 @@ if frontend_path.exists():
     async def serve_frontend():
         """Serve the frontend application."""
         return FileResponse(str(frontend_path / "index.html"))
+
+    @app.get("/widget.js")
+    async def serve_widget():
+        """Serve the embeddable widget script."""
+        return FileResponse(
+            str(frontend_path / "widget.js"),
+            media_type="application/javascript",
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "public, max-age=3600"
+            }
+        )
 
 
 @app.get("/api/info")
