@@ -138,6 +138,62 @@ async def receive_webhook(request: Request):
     return {"status": "queued", "session_id": session_id}
 
 
+class ProcessMessageRequest(BaseModel):
+    """Request model for processing a message through n8n."""
+    message: str
+    session_id: str
+    user_id: str = "user"
+
+
+@router.post("/process")
+async def process_message_through_webhook(request: ProcessMessageRequest):
+    """
+    Process a user message through n8n webhook.
+
+    This endpoint:
+    1. Sends the user message to n8n
+    2. Waits for n8n response
+    3. Returns the reply for the avatar to speak
+
+    n8n should return: {"reply": "text for avatar to speak"}
+    """
+    if not webhook_service.enabled:
+        return {
+            "status": "webhook_disabled",
+            "reply": None,
+            "message": "Webhook not configured. Using Anam's built-in LLM."
+        }
+
+    try:
+        response = await webhook_service.on_message_received(
+            session_id=request.session_id,
+            user_id=request.user_id,
+            message=request.message,
+            message_type="text",
+        )
+
+        if response:
+            # n8n should return {"reply": "..."} or {"response": "..."}
+            reply = response.get("reply") or response.get("response") or response.get("text")
+            return {
+                "status": "success",
+                "reply": reply,
+                "raw_response": response,
+            }
+
+        return {
+            "status": "no_response",
+            "reply": None,
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "reply": None,
+            "error": str(e),
+        }
+
+
 @router.get("/status")
 async def webhook_status():
     """Check webhook configuration status."""

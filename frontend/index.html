@@ -607,9 +607,32 @@
 
                 anamClient.addListener(AnamEvent.CONNECTION_CLOSED, () => handleDisconnect());
 
-                anamClient.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, (event) => {
-                    if (event.type === 'user') addMessage(event.text, 'user');
-                    else if (event.type === 'persona') addMessage(event.text, 'agent');
+                anamClient.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, async (event) => {
+                    if (event.type === 'user') {
+                        addMessage(event.text, 'user');
+                        // Send to n8n webhook and get response
+                        try {
+                            const webhookResponse = await fetch('/api/webhook/process', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    message: event.text,
+                                    session_id: sessionData.room_name,
+                                    user_id: 'user'
+                                })
+                            });
+                            const data = await webhookResponse.json();
+                            if (data.reply && anamClient?.talk) {
+                                // Make avatar speak the n8n response
+                                anamClient.talk(data.reply);
+                                addMessage(data.reply, 'agent');
+                            }
+                        } catch (err) {
+                            console.log('Webhook not configured or error:', err);
+                        }
+                    } else if (event.type === 'persona') {
+                        addMessage(event.text, 'agent');
+                    }
                 });
 
                 anamClient.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
