@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     server_port: int = 8000
     cors_origins: str = "http://localhost:3000,http://localhost:8000"
 
+    # Webhook Configuration (n8n, Make, Zapier, etc.)
+    webhook_url: str = ""  # URL to send events to (e.g., n8n webhook)
+    webhook_secret: str = ""  # Secret for webhook authentication
+    webhook_enabled: bool = False  # Enable/disable webhook
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Return CORS origins as a list."""

@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from config import settings
-from server.routes import token_router, session_router
+from server.routes import token_router, session_router, webhook_router
 
 # Create FastAPI application
 app = FastAPI(
@@ -40,6 +40,7 @@ app.add_middleware(
 # Include routers
 app.include_router(token_router)
 app.include_router(session_router)
+app.include_router(webhook_router)
 
 # Serve static files (frontend)
 frontend_path = Path(__file__).parent.parent / "frontend"
