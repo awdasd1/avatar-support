@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Avatar Assistant</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Cairo', sans-serif;
+            background: linear-gradient(135deg, #0f0f23 0%, #1a1a3e 50%, #0f0f23 100%);
+            min-height: 100vh;
+            color: #fff;
+            overflow-x: hidden;
+        }
+
+        .app-container {
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+        }
+
+        /* Header */
+        .header {
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(255,255,255,0.03);
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon {
+            width: 40px;
+            height: 40px;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+
+        .logo-text {
+            font-size: 1.3rem;
+            font-weight: 700;
+            background: linear-gradient(90deg, #fff, #a5b4fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .status-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            border-radius: 20px;
+            font-size: 0.85rem;
+        }
+
+        .status-badge.offline {
+            background: rgba(100, 116, 139, 0.1);
+            border-color: rgba(100, 116, 139, 0.3);
+        }
+
+        .status-badge.connecting {
+            background: rgba(251, 191, 36, 0.1);
+            border-color: rgba(251, 191, 36, 0.3);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #22c55e;
+        }
+
+        .status-badge.offline .status-dot {
+            background: #64748b;
+        }
+
+        .status-badge.connecting .status-dot {
+            background: #fbbf24;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        /* Main Content */
+        .main-content {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            gap: 0;
+            padding: 20px 30px;
+            max-width: 1600px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        /* Video Section */
+        .video-section {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .video-container {
+            position: relative;
+            background: linear-gradient(180deg, rgba(99, 102, 241, 0.1) 0%, rgba(0,0,0,0.4) 100%);
+            border-radius: 24px;
+            overflow: hidden;
+            aspect-ratio: 16/9;
+            border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        #avatar-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .video-placeholder {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(180deg, rgba(99, 102, 241, 0.05) 0%, rgba(0,0,0,0.3) 100%);
+        }
+
+        .placeholder-avatar {
+            width: 120px;
+            height: 120px;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 50px;
+            margin-bottom: 20px;
+            box-shadow: 0 0 60px rgba(99, 102, 241, 0.4);
+        }
+
+        .placeholder-text {
+            font-size: 1.2rem;
+            color: rgba(255,255,255,0.7);
+            text-align: center;
+        }
+
+        .placeholder-hint {
+            font-size: 0.9rem;
+            color: rgba(255,255,255,0.4);
+            margin-top: 8px;
+        }
+
+        /* User Video (Picture-in-Picture) */
+        .user-video-container {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            width: 180px;
+            height: 135px;
+            background: #000;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 3px solid rgba(255,255,255,0.2);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            display: none;
+        }
+
+        #user-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        .user-video-label {
+            position: absolute;
+            bottom: 8px;
+            right: 8px;
+            background: rgba(0,0,0,0.6);
+            padding: 4px 10px;
+            border-radius: 8px;
+            font-size: 0.75rem;
+        }
+
+        /* Controls */
+        .controls-bar {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 12px;
+            padding: 20px;
+            background: rgba(255,255,255,0.03);
+            border-radius: 20px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .control-btn {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            transition: all 0.3s ease;
+            background: rgba(255,255,255,0.1);
+            color: white;
+        }
+
+        .control-btn:hover {
+            background: rgba(255,255,255,0.2);
+            transform: scale(1.05);
+        }
+
+        .control-btn.active {
+            background: #6366f1;
+        }
+
+        .control-btn.muted {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+        }
+
+        .control-btn.call-start {
+            width: 70px;
+            height: 70px;
+            background: linear-gradient(135deg, #22c55e, #16a34a);
+            font-size: 28px;
+        }
+
+        .control-btn.call-start:hover {
+            box-shadow: 0 0 30px rgba(34, 197, 94, 0.5);
+        }
+
+        .control-btn.call-end {
+            width: 70px;
+            height: 70px;
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+            font-size: 28px;
+        }
+
+        .control-btn.call-end:hover {
+            box-shadow: 0 0 30px rgba(239, 68, 68, 0.5);
+        }
+
+        .control-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            padding-right: 20px;
+        }
+
+        .sidebar-card {
+            background: rgba(255,255,255,0.03);
+            border-radius: 20px;
+            padding: 20px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 15px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .card-icon {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+        }
+
+        .card-title {
+            font-size: 1rem;
+            font-weight: 600;
+        }
+
+        /* Chat */
+        .chat-messages {
+            height: 300px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding-left: 5px;
+        }
+
+        .chat-messages::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .chat-messages::-webkit-scrollbar-track {
+            background: rgba(255,255,255,0.05);
+            border-radius: 2px;
+        }
+
+        .chat-messages::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.2);
+            border-radius: 2px;
+        }
+
+        .message {
+            max-width: 90%;
+            padding: 12px 16px;
+            border-radius: 16px;
+            font-size: 0.9rem;
+            line-height: 1.5;
+        }
+
+        .message.user {
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            align-self: flex-start;
+            border-bottom-right-radius: 4px;
+        }
+
+        .message.agent {
+            background: rgba(255,255,255,0.1);
+            align-self: flex-end;
+            border-bottom-left-radius: 4px;
+        }
+
+        /* Connection Info */
+        .connection-info {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px;
+            background: rgba(255,255,255,0.03);
+            border-radius: 10px;
+        }
+
+        .info-label {
+            font-size: 0.85rem;
+            color: rgba(255,255,255,0.6);
+        }
+
+        .info-value {
+            font-size: 0.85rem;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .info-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .info-dot.green { background: #22c55e; }
+        .info-dot.yellow { background: #fbbf24; }
+        .info-dot.red { background: #ef4444; }
+        .info-dot.gray { background: #64748b; }
+
+        /* Responsive */
+        @media (max-width: 1100px) {
+            .main-content {
+                grid-template-columns: 1fr;
+                padding: 15px;
+            }
+            .sidebar {
+                padding-right: 0;
+            }
+        }
+
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo">
+                <div class="logo-icon">🤖</div>
+                <span class="logo-text">AI Avatar Assistant</span>
+            </div>
+            <div class="status-badge offline" id="connection-status">
+                <div class="status-dot"></div>
+                <span id="status-text">غير متصل</span>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Video Section -->
+            <div class="video-section">
+                <div class="video-container">
+                    <video id="avatar-video" autoplay playsinline></video>
+                    <audio id="avatar-audio" autoplay></audio>
+
+                    <div class="video-placeholder" id="video-placeholder">
+                        <div class="placeholder-avatar">🎭</div>
+                        <p class="placeholder-text">مرحباً! أنا مساعدك الذكي</p>
+                        <p class="placeholder-hint">اضغط على زر الاتصال للبدء</p>
+                    </div>
+
+                    <!-- User Video PiP -->
+                    <div class="user-video-container" id="user-video-container">
+                        <video id="user-video" autoplay playsinline muted></video>
+                        <span class="user-video-label">أنت</span>
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div class="controls-bar">
+                    <button class="control-btn" id="mic-btn" title="الميكروفون" disabled>
+                        🎤
+                    </button>
+                    <button class="control-btn" id="camera-btn" title="الكاميرا" disabled>
+                        📷
+                    </button>
+                    <button class="control-btn call-start" id="call-btn" title="بدء المكالمة">
+                        📞
+                    </button>
+                    <button class="control-btn" id="settings-btn" title="الإعدادات">
+                        ⚙️
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sidebar -->
+            <aside class="sidebar">
+                <!-- Chat Card -->
+                <div class="sidebar-card">
+                    <div class="card-header">
+                        <div class="card-icon">💬</div>
+                        <span class="card-title">المحادثة</span>
+                    </div>
+                    <div class="chat-messages" id="chat-messages">
+                        <div class="message agent">
+                            مرحباً! كيف يمكنني مساعدتك اليوم؟
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Connection Info Card -->
+                <div class="sidebar-card">
+                    <div class="card-header">
+                        <div class="card-icon">📊</div>
+                        <span class="card-title">حالة الاتصال</span>
+                    </div>
+                    <div class="connection-info">
+                        <div class="info-row">
+                            <span class="info-label">الأفاتار</span>
+                            <span class="info-value">
+                                <span class="info-dot gray" id="avatar-status-dot"></span>
+                                <span id="avatar-status-text">غير متصل</span>
+                            </span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">الصوت</span>
+                            <span class="info-value">
+                                <span class="info-dot gray" id="audio-status-dot"></span>
+                                <span id="audio-status-text">غير متصل</span>
+                            </span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">الكاميرا</span>
+                            <span class="info-value">
+                                <span class="info-dot gray" id="camera-status-dot"></span>
+                                <span id="camera-status-text">غير مفعلة</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- Anam AI SDK -->
+    <script type="module">
+        import { createClient, AnamEvent } from "https://esm.sh/@anam-ai/js-sdk@latest";
+        window.AnamSDK = { createClient, AnamEvent };
+    </script>
+
+    <script defer>
+        // State
+        let anamClient = null;
+        let localStream = null;
+        let isMicMuted = false;
+        let isCameraOff = true;
+        let isConnected = false;
+
+        // DOM Elements
+        const callBtn = document.getElementById('call-btn');
+        const micBtn = document.getElementById('mic-btn');
+        const cameraBtn = document.getElementById('camera-btn');
+        const avatarVideo = document.getElementById('avatar-video');
+        const avatarAudio = document.getElementById('avatar-audio');
+        const userVideo = document.getElementById('user-video');
+        const userVideoContainer = document.getElementById('user-video-container');
+        const videoPlaceholder = document.getElementById('video-placeholder');
+        const chatMessages = document.getElementById('chat-messages');
+        const connectionStatus = document.getElementById('connection-status');
+        const statusText = document.getElementById('status-text');
+
+        const avatarStatusDot = document.getElementById('avatar-status-dot');
+        const avatarStatusText = document.getElementById('avatar-status-text');
+        const audioStatusDot = document.getElementById('audio-status-dot');
+        const audioStatusText = document.getElementById('audio-status-text');
+        const cameraStatusDot = document.getElementById('camera-status-dot');
+        const cameraStatusText = document.getElementById('camera-status-text');
+
+        function updateMainStatus(status, text) {
+            connectionStatus.className = 'status-badge ' + status;
+            statusText.textContent = text;
+        }
+
+        function updateComponentStatus(dotEl, textEl, status, text) {
+            dotEl.className = 'info-dot ' + status;
+            textEl.textContent = text;
+        }
+
+        function addMessage(text, type = 'agent') {
+            const msg = document.createElement('div');
+            msg.className = 'message ' + type;
+            msg.textContent = text;
+            chatMessages.appendChild(msg);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        async function startCall() {
+            try {
+                callBtn.disabled = true;
+                updateMainStatus('connecting', 'جاري الاتصال...');
+                updateComponentStatus(avatarStatusDot, avatarStatusText, 'yellow', 'جاري الاتصال...');
+
+                const response = await fetch('/api/session/create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ participant_name: 'User', language_code: 'ar' })
+                });
+
+                if (!response.ok) throw new Error('Failed to create session');
+                const sessionData = await response.json();
+
+                let retries = 0;
+                while (!window.AnamSDK && retries < 20) {
+                    await new Promise(r => setTimeout(r, 200));
+                    retries++;
+                }
+
+                if (!window.AnamSDK) throw new Error('Anam SDK not loaded');
+
+                const { createClient, AnamEvent } = window.AnamSDK;
+                anamClient = createClient(sessionData.anam_session_token);
+
+                anamClient.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
+                    isConnected = true;
+                    updateMainStatus('', 'متصل');
+                    updateComponentStatus(avatarStatusDot, avatarStatusText, 'green', 'متصل');
+                    updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
+                    micBtn.disabled = false;
+                    cameraBtn.disabled = false;
+                    callBtn.className = 'control-btn call-end';
+                    callBtn.innerHTML = '📵';
+                    callBtn.disabled = false;
+                });
+
+                anamClient.addListener(AnamEvent.CONNECTION_CLOSED, () => handleDisconnect());
+
+                anamClient.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, (event) => {
+                    if (event.type === 'user') addMessage(event.text, 'user');
+                    else if (event.type === 'persona') addMessage(event.text, 'agent');
+                });
+
+                anamClient.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
+                    videoPlaceholder.classList.add('hidden');
+                });
+
+                await anamClient.streamToVideoAndAudioElements('avatar-video', 'avatar-audio');
+
+            } catch (error) {
+                console.error('Error:', error);
+                updateMainStatus('offline', 'خطأ في الاتصال');
+                updateComponentStatus(avatarStatusDot, avatarStatusText, 'red', 'فشل');
+                addMessage('حدث خطأ: ' + error.message, 'agent');
+                callBtn.disabled = false;
+            }
+        }
+
+        function handleDisconnect() {
+            isConnected = false;
+            updateMainStatus('offline', 'غير متصل');
+            updateComponentStatus(avatarStatusDot, avatarStatusText, 'gray', 'غير متصل');
+            updateComponentStatus(audioStatusDot, audioStatusText, 'gray', 'غير متصل');
+            updateComponentStatus(cameraStatusDot, cameraStatusText, 'gray', 'غير مفعلة');
+            videoPlaceholder.classList.remove('hidden');
+            userVideoContainer.style.display = 'none';
+            micBtn.disabled = true;
+            cameraBtn.disabled = true;
+            micBtn.classList.remove('muted');
+            cameraBtn.classList.remove('active');
+            callBtn.className = 'control-btn call-start';
+            callBtn.innerHTML = '📞';
+            callBtn.disabled = false;
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+                localStream = null;
+            }
+        }
+
+        async function endCall() {
+            if (anamClient) {
+                anamClient.stopStreaming?.();
+                anamClient = null;
+            }
+            handleDisconnect();
+            addMessage('تم إنهاء المكالمة', 'agent');
+        }
+
+        function toggleMic() {
+            if (!isConnected) return;
+            isMicMuted = !isMicMuted;
+            if (anamClient?.muteInputAudio) anamClient.muteInputAudio(isMicMuted);
+            if (isMicMuted) {
+                micBtn.classList.add('muted');
+                micBtn.innerHTML = '🔇';
+                updateComponentStatus(audioStatusDot, audioStatusText, 'red', 'صامت');
+            } else {
+                micBtn.classList.remove('muted');
+                micBtn.innerHTML = '🎤';
+                updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
+            }
+        }
+
+        async function toggleCamera() {
+            if (!isConnected) return;
+            try {
+                if (isCameraOff) {
+                    localStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    userVideo.srcObject = localStream;
+                    userVideoContainer.style.display = 'block';
+                    cameraBtn.classList.add('active');
+                    updateComponentStatus(cameraStatusDot, cameraStatusText, 'green', 'مفعلة');
+                    isCameraOff = false;
+                } else {
+                    if (localStream) {
+                        localStream.getTracks().forEach(track => track.stop());
+                        localStream = null;
+                    }
+                    userVideo.srcObject = null;
+                    userVideoContainer.style.display = 'none';
+                    cameraBtn.classList.remove('active');
+                    updateComponentStatus(cameraStatusDot, cameraStatusText, 'gray', 'غير مفعلة');
+                    isCameraOff = true;
+                }
+            } catch (error) {
+                addMessage('لا يمكن الوصول إلى الكاميرا', 'agent');
+            }
+        }
+
+        callBtn.addEventListener('click', () => isConnected ? endCall() : startCall());
+        micBtn.addEventListener('click', toggleMic);
+        cameraBtn.addEventListener('click', toggleCamera);
+    </script>
+</body>
+</html>

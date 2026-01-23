@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anam Avatar Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #1a1a2e;
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+        #avatar-video {
+            width: 640px;
+            height: 480px;
+            background: #000;
+            border-radius: 10px;
+            margin: 20px auto;
+        }
+        button {
+            padding: 15px 30px;
+            font-size: 18px;
+            background: #00d4ff;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px;
+        }
+        button:disabled {
+            opacity: 0.5;
+        }
+        #status {
+            margin: 20px;
+            padding: 10px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 5px;
+        }
+        #log {
+            text-align: left;
+            background: #000;
+            padding: 10px;
+            margin: 20px auto;
+            max-width: 800px;
+            height: 200px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Anam Avatar Test</h1>
+
+    <div id="status">Status: Ready</div>
+
+    <video id="avatar-video" autoplay playsinline></video>
+    <audio id="avatar-audio" autoplay></audio>
+
+    <div>
+        <button id="start-btn" onclick="startAnam()">Start Avatar</button>
+        <button id="stop-btn" onclick="stopAnam()" disabled>Stop</button>
+    </div>
+
+    <div id="log"></div>
+
+    <script type="module">
+        // Import Anam SDK
+        import { createClient, AnamEvent } from "https://esm.sh/@anam-ai/js-sdk@latest";
+
+        let anamClient = null;
+
+        function log(msg) {
+            const logDiv = document.getElementById('log');
+            const time = new Date().toLocaleTimeString();
+            logDiv.innerHTML += `[${time}] ${msg}<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(msg);
+        }
+
+        function setStatus(msg) {
+            document.getElementById('status').textContent = 'Status: ' + msg;
+        }
+
+        window.startAnam = async function() {
+            try {
+                document.getElementById('start-btn').disabled = true;
+                setStatus('Getting session token...');
+                log('Requesting session from server...');
+
+                // Get session token from server
+                const response = await fetch('/api/session/create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        participant_name: 'TestUser',
+                        language_code: 'ar'
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('Failed to create session: ' + response.status);
+                }
+
+                const data = await response.json();
+                log('Session created: ' + data.room_name);
+                log('Anam token received (length: ' + data.anam_session_token.length + ')');
+
+                setStatus('Connecting to Anam...');
+                log('Creating Anam client...');
+
+                // Create Anam client
+                anamClient = createClient(data.anam_session_token);
+
+                // Setup event listeners
+                anamClient.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
+                    log('CONNECTION_ESTABLISHED');
+                    setStatus('Connected!');
+                });
+
+                anamClient.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
+                    log('VIDEO_PLAY_STARTED');
+                });
+
+                anamClient.addListener(AnamEvent.CONNECTION_CLOSED, (reason) => {
+                    log('CONNECTION_CLOSED: ' + reason);
+                    setStatus('Disconnected');
+                });
+
+                anamClient.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, (event) => {
+                    log('Message: ' + JSON.stringify(event));
+                });
+
+                log('Starting stream to video elements...');
+                setStatus('Starting video stream...');
+
+                // Start streaming
+                await anamClient.streamToVideoAndAudioElements('avatar-video', 'avatar-audio');
+
+                log('Stream started successfully!');
+                document.getElementById('stop-btn').disabled = false;
+
+            } catch (error) {
+                log('ERROR: ' + error.message);
+                setStatus('Error: ' + error.message);
+                document.getElementById('start-btn').disabled = false;
+                console.error(error);
+            }
+        };
+
+        window.stopAnam = function() {
+            if (anamClient) {
+                anamClient.stopStreaming?.();
+                anamClient = null;
+            }
+            setStatus('Stopped');
+            log('Session stopped');
+            document.getElementById('start-btn').disabled = false;
+            document.getElementById('stop-btn').disabled = true;
+        };
+
+        log('Page loaded. Anam SDK imported from ESM.');
+    </script>
+</body>
+</html>
