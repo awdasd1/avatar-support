@@ -9,6 +9,8 @@ Supports:
 
 import httpx
 import base64
+import asyncio
+import os
 from typing import Optional
 from config import settings
 
@@ -21,6 +23,10 @@ class TranscriptionService:
         self.replicate_api_token = getattr(settings, 'replicate_api_token', '')
         self.custom_whisper_url = getattr(settings, 'whisper_api_url', '')
         self.default_language = 'ar'  # Arabic
+
+        # Set Replicate token as environment variable for SDK
+        if self.replicate_api_token:
+            os.environ['REPLICATE_API_TOKEN'] = self.replicate_api_token
 
     async def transcribe_with_replicate(
         self,
@@ -41,63 +47,39 @@ class TranscriptionService:
             return None
 
         try:
+            import replicate
+
             # Convert to base64 data URI
             audio_base64 = base64.b64encode(audio_data).decode('utf-8')
             audio_uri = f"data:audio/webm;base64,{audio_base64}"
 
-            async with httpx.AsyncClient() as client:
-                # Create prediction
-                response = await client.post(
-                    'https://api.replicate.com/v1/predictions',
-                    headers={
-                        'Authorization': f'Token {self.replicate_api_token}',
-                        'Content-Type': 'application/json',
-                    },
-                    json={
-                        'version': 'vaibhavs10/incredibly-fast-whisper:3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c',
-                        'input': {
-                            'audio': audio_uri,
-                            'language': language,
-                            'task': 'transcribe',
-                            'batch_size': 64,
-                        }
-                    },
-                    timeout=30.0,
+            # Run in thread pool to avoid blocking
+            def run_replicate():
+                output = replicate.run(
+                    "vaibhavs10/incredibly-fast-whisper:3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c",
+                    input={
+                        "task": "transcribe",
+                        "audio": audio_uri,
+                        "language": language,
+                        "batch_size": 64,
+                        "timestamp": "chunk",
+                        "diarise_audio": False
+                    }
                 )
+                return output
 
-                if response.status_code != 201:
-                    print(f"Replicate create error: {response.status_code} - {response.text}")
-                    return None
+            # Run synchronous Replicate SDK in thread pool
+            loop = asyncio.get_event_loop()
+            output = await loop.run_in_executor(None, run_replicate)
 
-                prediction = response.json()
-                prediction_id = prediction.get('id')
+            if output:
+                # Output format: {"text": "transcribed text", ...}
+                if isinstance(output, dict):
+                    return output.get('text', '').strip()
+                elif isinstance(output, str):
+                    return output.strip()
 
-                # Poll for result
-                for _ in range(30):  # Max 30 seconds
-                    await asyncio.sleep(1)
-
-                    status_response = await client.get(
-                        f'https://api.replicate.com/v1/predictions/{prediction_id}',
-                        headers={
-                            'Authorization': f'Token {self.replicate_api_token}',
-                        },
-                        timeout=10.0,
-                    )
-
-                    if status_response.status_code != 200:
-                        continue
-
-                    result = status_response.json()
-                    status = result.get('status')
-
-                    if status == 'succeeded':
-                        output = result.get('output', {})
-                        return output.get('text', '').strip()
-                    elif status == 'failed':
-                        print(f"Replicate prediction failed: {result.get('error')}")
-                        return None
-
-                return None
+            return None
 
         except Exception as e:
             print(f"Replicate Whisper error: {e}")
@@ -232,9 +214,6 @@ class TranscriptionService:
         # Fall back to OpenAI Whisper
         return await self.transcribe_with_openai(audio_data, language, filename)
 
-
-# Import asyncio for Replicate polling
-import asyncio
 
 # Global service instance
 transcription_service = TranscriptionService()
