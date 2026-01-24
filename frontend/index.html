@@ -521,6 +521,27 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- Settings Card -->
+                <div class="sidebar-card">
+                    <div class="card-header">
+                        <div class="card-icon">⚙️</div>
+                        <span class="card-title">الإعدادات</span>
+                    </div>
+                    <div class="connection-info">
+                        <div class="info-row" style="flex-direction: column; align-items: stretch; gap: 8px;">
+                            <span class="info-label">وضع التعرف على الصوت:</span>
+                            <select id="transcription-mode" style="padding: 8px 12px; border-radius: 8px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: white; font-family: inherit;">
+                                <option value="anam" selected>Anam (تلقائي)</option>
+                                <option value="whisper">Whisper + n8n (عربي)</option>
+                            </select>
+                            <span style="font-size: 0.75rem; color: rgba(255,255,255,0.5);">
+                                Anam: يتعامل مع الصوت مباشرة<br>
+                                Whisper: للعربية + webhook مخصص
+                            </span>
+                        </div>
+                    </div>
+                </div>
             </aside>
         </main>
     </div>
@@ -545,7 +566,10 @@
         let audioChunks = [];
         let audioStream = null;
         let isRecording = false;
-        let isPushToTalk = true; // Use push-to-talk for reliability
+
+        // Mode: 'anam' = use Anam's built-in (mic not muted)
+        //       'whisper' = use Whisper + webhook/n8n for custom LLM
+        let transcriptionMode = 'anam'; // Default: let Anam handle everything
 
         // DOM Elements
         const callBtn = document.getElementById('call-btn');
@@ -622,16 +646,27 @@
                     callBtn.innerHTML = '📵';
                     callBtn.disabled = false;
 
-                    // Mute Anam's built-in mic to use our Whisper transcription
-                    if (anamClient?.muteInputAudio) {
-                        anamClient.muteInputAudio(true);
+                    // Log available Anam client methods for debugging
+                    console.log('Anam client connected. Available methods:', Object.getOwnPropertyNames(Object.getPrototypeOf(anamClient)));
+                    console.log('Transcription mode:', transcriptionMode);
+
+                    if (transcriptionMode === 'whisper') {
+                        // Whisper mode: Mute Anam's built-in mic, use our transcription
+                        if (anamClient?.muteInputAudio) {
+                            anamClient.muteInputAudio(true);
+                            console.log('Muted Anam built-in mic for Whisper mode');
+                        }
+                        // Initialize our own audio recording for Whisper
+                        await initAudioRecording();
+                        micBtn.style.display = 'flex';
+                        micBtn.title = 'اضغط مع الاستمرار للتحدث';
+                        addMessage('وضع Whisper: اضغط مع الاستمرار على زر الميكروفون للتحدث 🎤', 'agent');
+                    } else {
+                        // Anam mode: Let Anam handle everything
+                        console.log('Using Anam built-in transcription');
+                        micBtn.style.display = 'none'; // Hide mic button in Anam mode
+                        addMessage('تحدث مباشرة - الأفاتار سيرد عليك 🎙️', 'agent');
                     }
-
-                    // Initialize our own audio recording for Whisper
-                    await initAudioRecording();
-
-                    // Show push-to-talk hint
-                    addMessage('اضغط مع الاستمرار على زر الميكروفون للتحدث 🎤', 'agent');
                 });
 
                 anamClient.addListener(AnamEvent.CONNECTION_CLOSED, () => handleDisconnect());
@@ -855,20 +890,37 @@
                     // Show user's Arabic message
                     addMessage(data.transcription, 'user');
 
-                    // If we got a reply from n8n, make avatar speak it
+                    // If we got a reply from n8n webhook, make avatar speak it
                     if (data.reply && anamClient?.talk) {
-                        console.log('Making avatar speak:', data.reply);
+                        console.log('Making avatar speak webhook reply:', data.reply);
                         anamClient.talk(data.reply);
                         addMessage(data.reply, 'agent');
-                    } else if (!data.reply) {
-                        console.log('No reply from webhook, using Anam brain');
-                        // Let Anam's AI respond if no webhook reply
-                        if (anamClient?.talk) {
-                            anamClient.talk(data.transcription);
+                    } else {
+                        // No webhook reply - send to Anam's AI brain
+                        console.log('No webhook reply, sending to Anam AI:', data.transcription);
+
+                        // Try different methods to send to Anam AI
+                        if (anamClient?.sendMessage) {
+                            // Method 1: sendMessage
+                            anamClient.sendMessage(data.transcription);
+                        } else if (anamClient?.sendUserMessage) {
+                            // Method 2: sendUserMessage
+                            anamClient.sendUserMessage(data.transcription);
+                        } else if (anamClient?.input) {
+                            // Method 3: input
+                            anamClient.input(data.transcription);
+                        } else if (anamClient?.chat) {
+                            // Method 4: chat
+                            anamClient.chat(data.transcription);
+                        } else {
+                            // Fallback: unmute Anam's mic temporarily and speak
+                            console.log('No Anam input method found, available methods:', Object.keys(anamClient || {}));
+                            addMessage('⚠️ لم يتم تكوين webhook - يرجى إعداد n8n للحصول على الردود', 'agent');
                         }
                     }
                 } else {
                     console.log('No transcription in response');
+                    addMessage('لم يتم التعرف على الكلام، حاول مرة أخرى', 'agent');
                 }
 
                 updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
@@ -898,26 +950,41 @@
 
         callBtn.addEventListener('click', () => isConnected ? endCall() : startCall());
 
-        // Push-to-Talk: Hold to record, release to send
+        // Mode selector
+        const modeSelect = document.getElementById('transcription-mode');
+        modeSelect.addEventListener('change', (e) => {
+            transcriptionMode = e.target.value;
+            console.log('Transcription mode changed to:', transcriptionMode);
+
+            if (isConnected) {
+                addMessage('⚠️ أعد الاتصال لتطبيق الوضع الجديد', 'agent');
+            }
+        });
+
+        // Push-to-Talk: Hold to record, release to send (only in Whisper mode)
         micBtn.addEventListener('mousedown', (e) => {
+            if (transcriptionMode !== 'whisper') return;
             e.preventDefault();
             startPushToTalk();
         });
         micBtn.addEventListener('mouseup', (e) => {
+            if (transcriptionMode !== 'whisper') return;
             e.preventDefault();
             stopPushToTalk();
         });
         micBtn.addEventListener('mouseleave', (e) => {
             // Stop if mouse leaves button while recording
-            if (isRecording) stopPushToTalk();
+            if (transcriptionMode === 'whisper' && isRecording) stopPushToTalk();
         });
 
         // Touch support for mobile
         micBtn.addEventListener('touchstart', (e) => {
+            if (transcriptionMode !== 'whisper') return;
             e.preventDefault();
             startPushToTalk();
         });
         micBtn.addEventListener('touchend', (e) => {
+            if (transcriptionMode !== 'whisper') return;
             e.preventDefault();
             stopPushToTalk();
         });
