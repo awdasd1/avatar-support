@@ -75,6 +75,7 @@ async def transcribe_and_process(
     session_id: str = Form(...),
     user_id: str = Form(default="user"),
     language: str = Form(default="ar"),
+    message_number: int = Form(default=1),
 ):
     """
     Transcribe audio and send to webhook for processing.
@@ -142,12 +143,13 @@ async def transcribe_and_process(
         # Step 2: Send to webhook if enabled
         reply = None
         if webhook_service.enabled:
-            print(f"[Transcribe] Sending to webhook: {text}")
+            print(f"[Transcribe] Sending message #{message_number} to webhook (session: {session_id}): {text}")
             response = await webhook_service.on_message_received(
                 session_id=session_id,
                 user_id=user_id,
                 message=text,
                 message_type="voice",
+                message_number=message_number,
             )
             print(f"[Transcribe] Raw webhook response: {response}")
 

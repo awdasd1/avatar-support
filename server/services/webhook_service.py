@@ -149,17 +149,26 @@ class WebhookService:
         user_id: str,
         message: str,
         message_type: str = "text",
+        message_number: int = 1,
     ) -> Optional[dict]:
         """
         Send message received event (user sent a message).
-        
+
         Returns response from n8n which can include custom reply.
+
+        Args:
+            session_id: Unique session identifier (same for entire conversation)
+            user_id: User identifier
+            message: The transcribed user message
+            message_type: Type of message (text/voice)
+            message_number: Sequential message number in this session
         """
         return await self.send_event(
             WebhookEvent.MESSAGE_RECEIVED,
             {
                 "message": message,
                 "message_type": message_type,
+                "message_number": message_number,
                 "direction": "incoming",
             },
             session_id=session_id,

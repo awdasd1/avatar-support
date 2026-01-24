@@ -561,6 +561,10 @@
         let isConnected = false;
         let sessionData = null;
 
+        // Session tracking - Same session_id for entire conversation
+        let currentSessionId = null;
+        let messageCount = 0;
+
         // Audio Recording for Whisper (Arabic) - Push-to-Talk Mode
         let mediaRecorder = null;
         let audioChunks = [];
@@ -570,6 +574,13 @@
         // Mode: 'anam' = use Anam's built-in (mic not muted)
         //       'whisper' = use Whisper + webhook/n8n for custom LLM
         let transcriptionMode = 'anam'; // Default: let Anam handle everything
+
+        // Generate unique session ID (once per call)
+        function generateSessionId() {
+            const timestamp = Date.now();
+            const random = Math.random().toString(36).substring(2, 8);
+            return `session_${timestamp}_${random}`;
+        }
 
         // DOM Elements
         const callBtn = document.getElementById('call-btn');
@@ -623,6 +634,11 @@
 
                 if (!response.ok) throw new Error('Failed to create session');
                 sessionData = await response.json();
+
+                // Generate unique session ID for this entire call
+                currentSessionId = generateSessionId();
+                messageCount = 0;
+                console.log('New call started with session ID:', currentSessionId);
 
                 let retries = 0;
                 while (!window.AnamSDK && retries < 20) {
@@ -695,6 +711,11 @@
         }
 
         function handleDisconnect() {
+            // Log session end
+            if (currentSessionId) {
+                console.log(`Session ended: ${currentSessionId} (${messageCount} messages)`);
+            }
+
             isConnected = false;
             updateMainStatus('offline', 'غير متصل');
             updateComponentStatus(avatarStatusDot, avatarStatusText, 'gray', 'غير متصل');
@@ -716,6 +737,10 @@
             }
             // Cleanup audio recording
             cleanupAudioRecording();
+
+            // Reset session (new session on next call)
+            currentSessionId = null;
+            messageCount = 0;
         }
 
         async function endCall() {
@@ -867,13 +892,17 @@
             try {
                 updateComponentStatus(audioStatusDot, audioStatusText, 'yellow', 'جاري التحويل...');
 
+                // Increment message count for this session
+                messageCount++;
+
                 const formData = new FormData();
                 formData.append('audio', audioBlob, 'recording.webm');
-                formData.append('session_id', sessionData?.room_name || 'default');
+                formData.append('session_id', currentSessionId);  // Same session_id for entire call
                 formData.append('user_id', 'user');
                 formData.append('language', 'ar');
+                formData.append('message_number', messageCount.toString());
 
-                console.log('Sending audio to /api/transcribe/process...');
+                console.log(`Sending message #${messageCount} to /api/transcribe/process (session: ${currentSessionId})...`);
                 const response = await fetch('/api/transcribe/process', {
                     method: 'POST',
                     body: formData
