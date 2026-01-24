@@ -528,6 +528,15 @@
         let isMicMuted = false;
         let isCameraOff = true;
         let isConnected = false;
+        let sessionData = null;
+
+        // Audio Recording for Whisper (Arabic)
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let audioStream = null;
+        let isRecording = false;
+        let silenceTimeout = null;
+        const SILENCE_DELAY = 1500; // Stop after 1.5s of silence
 
         // DOM Elements
         const callBtn = document.getElementById('call-btn');
@@ -580,7 +589,7 @@
                 });
 
                 if (!response.ok) throw new Error('Failed to create session');
-                const sessionData = await response.json();
+                sessionData = await response.json();
 
                 let retries = 0;
                 while (!window.AnamSDK && retries < 20) {
@@ -593,7 +602,7 @@
                 const { createClient, AnamEvent } = window.AnamSDK;
                 anamClient = createClient(sessionData.anam_session_token);
 
-                anamClient.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
+                anamClient.addListener(AnamEvent.CONNECTION_ESTABLISHED, async () => {
                     isConnected = true;
                     updateMainStatus('', 'متصل');
                     updateComponentStatus(avatarStatusDot, avatarStatusText, 'green', 'متصل');
@@ -603,36 +612,24 @@
                     callBtn.className = 'control-btn call-end';
                     callBtn.innerHTML = '📵';
                     callBtn.disabled = false;
+
+                    // Mute Anam's built-in mic to use our Whisper transcription
+                    if (anamClient?.muteInputAudio) {
+                        anamClient.muteInputAudio(true);
+                    }
+
+                    // Initialize our own audio recording for Whisper
+                    await initAudioRecording();
                 });
 
                 anamClient.addListener(AnamEvent.CONNECTION_CLOSED, () => handleDisconnect());
 
+                // Only listen for persona messages (avatar responses)
                 anamClient.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, async (event) => {
-                    if (event.type === 'user') {
-                        addMessage(event.text, 'user');
-                        // Send to n8n webhook and get response
-                        try {
-                            const webhookResponse = await fetch('/api/webhook/process', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    message: event.text,
-                                    session_id: sessionData.room_name,
-                                    user_id: 'user'
-                                })
-                            });
-                            const data = await webhookResponse.json();
-                            if (data.reply && anamClient?.talk) {
-                                // Make avatar speak the n8n response
-                                anamClient.talk(data.reply);
-                                addMessage(data.reply, 'agent');
-                            }
-                        } catch (err) {
-                            console.log('Webhook not configured or error:', err);
-                        }
-                    } else if (event.type === 'persona') {
+                    if (event.type === 'persona') {
                         addMessage(event.text, 'agent');
                     }
+                    // User messages are now handled via our Whisper transcription
                 });
 
                 anamClient.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
@@ -661,6 +658,7 @@
             micBtn.disabled = true;
             cameraBtn.disabled = true;
             micBtn.classList.remove('muted');
+            micBtn.classList.remove('active');
             cameraBtn.classList.remove('active');
             callBtn.className = 'control-btn call-start';
             callBtn.innerHTML = '📞';
@@ -669,6 +667,8 @@
                 localStream.getTracks().forEach(track => track.stop());
                 localStream = null;
             }
+            // Cleanup audio recording
+            cleanupAudioRecording();
         }
 
         async function endCall() {
@@ -683,12 +683,22 @@
         function toggleMic() {
             if (!isConnected) return;
             isMicMuted = !isMicMuted;
-            if (anamClient?.muteInputAudio) anamClient.muteInputAudio(isMicMuted);
+
             if (isMicMuted) {
+                // Stop our audio recording
+                stopRecording();
+                if (audioStream) {
+                    audioStream.getTracks().forEach(track => track.enabled = false);
+                }
                 micBtn.classList.add('muted');
                 micBtn.innerHTML = '🔇';
                 updateComponentStatus(audioStatusDot, audioStatusText, 'red', 'صامت');
             } else {
+                // Resume our audio recording
+                if (audioStream) {
+                    audioStream.getTracks().forEach(track => track.enabled = true);
+                }
+                startRecording();
                 micBtn.classList.remove('muted');
                 micBtn.innerHTML = '🎤';
                 updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
@@ -719,6 +729,160 @@
             } catch (error) {
                 addMessage('لا يمكن الوصول إلى الكاميرا', 'agent');
             }
+        }
+
+        // Audio Recording Functions for Whisper Arabic Transcription
+        async function initAudioRecording() {
+            try {
+                audioStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        sampleRate: 16000
+                    }
+                });
+
+                mediaRecorder = new MediaRecorder(audioStream, {
+                    mimeType: 'audio/webm;codecs=opus'
+                });
+
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        audioChunks.push(event.data);
+                    }
+                };
+
+                mediaRecorder.onstop = async () => {
+                    if (audioChunks.length > 0) {
+                        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                        audioChunks = [];
+                        await sendAudioToWhisper(audioBlob);
+                    }
+                };
+
+                // Start recording automatically
+                startRecording();
+                console.log('Audio recording initialized for Arabic Whisper');
+
+            } catch (error) {
+                console.error('Failed to initialize audio:', error);
+                addMessage('لا يمكن الوصول إلى الميكروفون', 'agent');
+            }
+        }
+
+        function startRecording() {
+            if (mediaRecorder && mediaRecorder.state === 'inactive') {
+                audioChunks = [];
+                mediaRecorder.start(500); // Collect data every 500ms
+                isRecording = true;
+                setupSilenceDetection();
+            }
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && mediaRecorder.state === 'recording') {
+                mediaRecorder.stop();
+                isRecording = false;
+            }
+        }
+
+        function setupSilenceDetection() {
+            if (!audioStream) return;
+
+            const audioContext = new AudioContext();
+            const source = audioContext.createMediaStreamSource(audioStream);
+            const analyser = audioContext.createAnalyser();
+            analyser.fftSize = 512;
+
+            source.connect(analyser);
+
+            const dataArray = new Uint8Array(analyser.frequencyBinCount);
+            let isSpeaking = false;
+
+            function checkAudioLevel() {
+                if (!isConnected || !isRecording) return;
+
+                analyser.getByteFrequencyData(dataArray);
+                const average = dataArray.reduce((a, b) => a + b) / dataArray.length;
+
+                if (average > 15) { // Speaking threshold
+                    isSpeaking = true;
+                    clearTimeout(silenceTimeout);
+                    micBtn.classList.add('active');
+                } else if (isSpeaking) {
+                    // Started silence
+                    clearTimeout(silenceTimeout);
+                    silenceTimeout = setTimeout(() => {
+                        if (isRecording && audioChunks.length > 0) {
+                            isSpeaking = false;
+                            micBtn.classList.remove('active');
+                            stopRecording();
+                            // Restart recording after processing
+                            setTimeout(() => {
+                                if (isConnected) startRecording();
+                            }, 500);
+                        }
+                    }, SILENCE_DELAY);
+                }
+
+                requestAnimationFrame(checkAudioLevel);
+            }
+
+            checkAudioLevel();
+        }
+
+        async function sendAudioToWhisper(audioBlob) {
+            if (audioBlob.size < 1000) return; // Skip very short recordings
+
+            try {
+                updateComponentStatus(audioStatusDot, audioStatusText, 'yellow', 'جاري التحويل...');
+
+                const formData = new FormData();
+                formData.append('audio', audioBlob, 'recording.webm');
+                formData.append('session_id', sessionData?.room_name || 'default');
+                formData.append('user_id', 'user');
+                formData.append('language', 'ar');
+
+                const response = await fetch('/api/transcribe/process', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (data.transcription) {
+                    // Show user's Arabic message
+                    addMessage(data.transcription, 'user');
+
+                    // If we got a reply from n8n, make avatar speak it
+                    if (data.reply && anamClient?.talk) {
+                        anamClient.talk(data.reply);
+                        addMessage(data.reply, 'agent');
+                    }
+                }
+
+                updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
+
+            } catch (error) {
+                console.error('Whisper transcription error:', error);
+                updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
+            }
+        }
+
+        function cleanupAudioRecording() {
+            if (mediaRecorder) {
+                if (mediaRecorder.state === 'recording') {
+                    mediaRecorder.stop();
+                }
+                mediaRecorder = null;
+            }
+            if (audioStream) {
+                audioStream.getTracks().forEach(track => track.stop());
+                audioStream = null;
+            }
+            clearTimeout(silenceTimeout);
+            audioChunks = [];
+            isRecording = false;
         }
 
         callBtn.addEventListener('click', () => isConnected ? endCall() : startCall());

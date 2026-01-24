@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     webhook_secret: str = ""  # Secret for webhook authentication
     webhook_enabled: bool = False  # Enable/disable webhook
 
+    # Whisper Configuration (for Arabic speech-to-text)
+    whisper_api_url: str = ""  # Custom Whisper endpoint (e.g., incredibly-fast-whisper)
+    whisper_language: str = "ar"  # Default transcription language
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Return CORS origins as a list."""
