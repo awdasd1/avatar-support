@@ -79,24 +79,36 @@ class WebhookService:
         }
 
         try:
+            print(f"[Webhook] Sending to: {self.webhook_url}")
+            print(f"[Webhook] Payload: {payload}")
+
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     self.webhook_url,
                     content=payload_json,
                     headers=headers,
-                    timeout=10.0,
+                    timeout=30.0,  # Increased timeout for n8n
                 )
+
+                print(f"[Webhook] Response status: {response.status_code}")
+                print(f"[Webhook] Response text: {response.text[:500] if response.text else 'empty'}")
 
                 if response.status_code == 200:
                     try:
-                        return response.json()
-                    except Exception:
+                        result = response.json()
+                        print(f"[Webhook] Parsed JSON: {type(result)} - {str(result)[:200]}")
+                        return result
+                    except Exception as e:
+                        print(f"[Webhook] JSON parse error: {e}")
                         return {"status": "ok", "raw": response.text}
 
+                print(f"[Webhook] Non-200 status: {response.status_code}")
                 return None
 
         except Exception as e:
-            print(f"Webhook error: {e}")
+            print(f"[Webhook] Error: {e}")
+            import traceback
+            traceback.print_exc()
             return None
 
     async def on_session_started(

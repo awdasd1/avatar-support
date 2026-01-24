@@ -149,9 +149,21 @@ async def transcribe_and_process(
                 message=text,
                 message_type="voice",
             )
+            print(f"[Transcribe] Raw webhook response: {response}")
+
             if response:
-                reply = response.get("reply") or response.get("response") or response.get("text")
-                print(f"[Transcribe] Webhook reply: {reply}")
+                # Handle n8n array response format: [{"reply": "..."}]
+                if isinstance(response, list) and len(response) > 0:
+                    response = response[0]  # Get first element
+                    print(f"[Transcribe] Extracted from array: {response}")
+
+                # Extract reply from various possible keys
+                if isinstance(response, dict):
+                    reply = response.get("reply") or response.get("response") or response.get("text") or response.get("output")
+                elif isinstance(response, str):
+                    reply = response
+
+                print(f"[Transcribe] Final reply: {reply[:100] if reply else None}...")
 
         return {
             "status": "success",
