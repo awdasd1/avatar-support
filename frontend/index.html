@@ -248,6 +248,16 @@
             color: #ef4444;
         }
 
+        .control-btn.recording {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+            animation: recording-pulse 1s infinite;
+        }
+
+        @keyframes recording-pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            50% { box-shadow: 0 0 20px 10px rgba(239, 68, 68, 0.3); }
+        }
+
         .control-btn.call-start {
             width: 70px;
             height: 70px;
@@ -530,13 +540,12 @@
         let isConnected = false;
         let sessionData = null;
 
-        // Audio Recording for Whisper (Arabic)
+        // Audio Recording for Whisper (Arabic) - Push-to-Talk Mode
         let mediaRecorder = null;
         let audioChunks = [];
         let audioStream = null;
         let isRecording = false;
-        let silenceTimeout = null;
-        const SILENCE_DELAY = 1500; // Stop after 1.5s of silence
+        let isPushToTalk = true; // Use push-to-talk for reliability
 
         // DOM Elements
         const callBtn = document.getElementById('call-btn');
@@ -620,6 +629,9 @@
 
                     // Initialize our own audio recording for Whisper
                     await initAudioRecording();
+
+                    // Show push-to-talk hint
+                    addMessage('اضغط مع الاستمرار على زر الميكروفون للتحدث 🎤', 'agent');
                 });
 
                 anamClient.addListener(AnamEvent.CONNECTION_CLOSED, () => handleDisconnect());
@@ -680,28 +692,47 @@
             addMessage('تم إنهاء المكالمة', 'agent');
         }
 
-        function toggleMic() {
-            if (!isConnected) return;
-            isMicMuted = !isMicMuted;
+        // Push-to-Talk: Start recording on mouse/touch down
+        function startPushToTalk() {
+            if (!isConnected) {
+                console.log('Cannot start PTT: not connected');
+                return;
+            }
+            if (!audioStream || !mediaRecorder) {
+                console.log('Cannot start PTT: audioStream=', !!audioStream, 'mediaRecorder=', !!mediaRecorder);
+                addMessage('خطأ: الميكروفون غير جاهز', 'agent');
+                return;
+            }
+            console.log('Starting push-to-talk recording...');
+            audioChunks = [];
 
-            if (isMicMuted) {
-                // Stop our audio recording
-                stopRecording();
-                if (audioStream) {
-                    audioStream.getTracks().forEach(track => track.enabled = false);
-                }
-                micBtn.classList.add('muted');
-                micBtn.innerHTML = '🔇';
-                updateComponentStatus(audioStatusDot, audioStatusText, 'red', 'صامت');
+            if (mediaRecorder.state === 'inactive') {
+                mediaRecorder.start();
+                isRecording = true;
+                micBtn.classList.add('recording');
+                micBtn.innerHTML = '🔴';
+                updateComponentStatus(audioStatusDot, audioStatusText, 'yellow', 'جاري التسجيل... (حرر للإرسال)');
+                console.log('MediaRecorder started');
             } else {
-                // Resume our audio recording
-                if (audioStream) {
-                    audioStream.getTracks().forEach(track => track.enabled = true);
-                }
-                startRecording();
-                micBtn.classList.remove('muted');
+                console.log('MediaRecorder not inactive, state:', mediaRecorder.state);
+            }
+        }
+
+        // Push-to-Talk: Stop recording on mouse/touch up
+        function stopPushToTalk() {
+            if (!isRecording) {
+                console.log('stopPushToTalk called but not recording');
+                return;
+            }
+            console.log('Stopping push-to-talk recording...');
+
+            if (mediaRecorder && mediaRecorder.state === 'recording') {
+                mediaRecorder.stop();
+                isRecording = false;
+                micBtn.classList.remove('recording');
                 micBtn.innerHTML = '🎤';
-                updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
+                updateComponentStatus(audioStatusDot, audioStatusText, 'yellow', 'جاري الإرسال...');
+                console.log('MediaRecorder stopped');
             }
         }
 
@@ -734,6 +765,7 @@
         // Audio Recording Functions for Whisper Arabic Transcription
         async function initAudioRecording() {
             try {
+                console.log('Initializing audio recording...');
                 audioStream = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,
@@ -741,98 +773,61 @@
                         sampleRate: 16000
                     }
                 });
+                console.log('Got audio stream');
 
-                mediaRecorder = new MediaRecorder(audioStream, {
-                    mimeType: 'audio/webm;codecs=opus'
-                });
+                // Check for supported mime types
+                let mimeType = 'audio/webm;codecs=opus';
+                if (!MediaRecorder.isTypeSupported(mimeType)) {
+                    mimeType = 'audio/webm';
+                    if (!MediaRecorder.isTypeSupported(mimeType)) {
+                        mimeType = 'audio/mp4';
+                    }
+                }
+                console.log('Using mime type:', mimeType);
+
+                mediaRecorder = new MediaRecorder(audioStream, { mimeType });
 
                 mediaRecorder.ondataavailable = (event) => {
+                    console.log('Audio data available, size:', event.data.size);
                     if (event.data.size > 0) {
                         audioChunks.push(event.data);
                     }
                 };
 
                 mediaRecorder.onstop = async () => {
+                    console.log('MediaRecorder stopped, processing', audioChunks.length, 'chunks');
                     if (audioChunks.length > 0) {
-                        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                        const audioBlob = new Blob(audioChunks, { type: mimeType.split(';')[0] });
+                        console.log('Created audio blob, size:', audioBlob.size);
                         audioChunks = [];
                         await sendAudioToWhisper(audioBlob);
+                    } else {
+                        console.log('No audio chunks to process');
+                        updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
                     }
                 };
 
-                // Start recording automatically
-                startRecording();
-                console.log('Audio recording initialized for Arabic Whisper');
+                mediaRecorder.onerror = (error) => {
+                    console.error('MediaRecorder error:', error);
+                };
+
+                console.log('Audio recording initialized - Push-to-Talk mode ready');
+                micBtn.disabled = false;
 
             } catch (error) {
                 console.error('Failed to initialize audio:', error);
-                addMessage('لا يمكن الوصول إلى الميكروفون', 'agent');
+                addMessage('لا يمكن الوصول إلى الميكروفون: ' + error.message, 'agent');
             }
-        }
-
-        function startRecording() {
-            if (mediaRecorder && mediaRecorder.state === 'inactive') {
-                audioChunks = [];
-                mediaRecorder.start(500); // Collect data every 500ms
-                isRecording = true;
-                setupSilenceDetection();
-            }
-        }
-
-        function stopRecording() {
-            if (mediaRecorder && mediaRecorder.state === 'recording') {
-                mediaRecorder.stop();
-                isRecording = false;
-            }
-        }
-
-        function setupSilenceDetection() {
-            if (!audioStream) return;
-
-            const audioContext = new AudioContext();
-            const source = audioContext.createMediaStreamSource(audioStream);
-            const analyser = audioContext.createAnalyser();
-            analyser.fftSize = 512;
-
-            source.connect(analyser);
-
-            const dataArray = new Uint8Array(analyser.frequencyBinCount);
-            let isSpeaking = false;
-
-            function checkAudioLevel() {
-                if (!isConnected || !isRecording) return;
-
-                analyser.getByteFrequencyData(dataArray);
-                const average = dataArray.reduce((a, b) => a + b) / dataArray.length;
-
-                if (average > 15) { // Speaking threshold
-                    isSpeaking = true;
-                    clearTimeout(silenceTimeout);
-                    micBtn.classList.add('active');
-                } else if (isSpeaking) {
-                    // Started silence
-                    clearTimeout(silenceTimeout);
-                    silenceTimeout = setTimeout(() => {
-                        if (isRecording && audioChunks.length > 0) {
-                            isSpeaking = false;
-                            micBtn.classList.remove('active');
-                            stopRecording();
-                            // Restart recording after processing
-                            setTimeout(() => {
-                                if (isConnected) startRecording();
-                            }, 500);
-                        }
-                    }, SILENCE_DELAY);
-                }
-
-                requestAnimationFrame(checkAudioLevel);
-            }
-
-            checkAudioLevel();
         }
 
         async function sendAudioToWhisper(audioBlob) {
-            if (audioBlob.size < 1000) return; // Skip very short recordings
+            console.log('sendAudioToWhisper called, blob size:', audioBlob.size);
+
+            if (audioBlob.size < 1000) {
+                console.log('Audio too short, skipping');
+                updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
+                return;
+            }
 
             try {
                 updateComponentStatus(audioStatusDot, audioStatusText, 'yellow', 'جاري التحويل...');
@@ -843,28 +838,44 @@
                 formData.append('user_id', 'user');
                 formData.append('language', 'ar');
 
+                console.log('Sending audio to /api/transcribe/process...');
                 const response = await fetch('/api/transcribe/process', {
                     method: 'POST',
                     body: formData
                 });
 
+                console.log('Response status:', response.status);
                 const data = await response.json();
+                console.log('Response data:', data);
 
-                if (data.transcription) {
+                if (data.error) {
+                    console.error('Server error:', data.error);
+                    addMessage('خطأ: ' + data.error, 'agent');
+                } else if (data.transcription) {
                     // Show user's Arabic message
                     addMessage(data.transcription, 'user');
 
                     // If we got a reply from n8n, make avatar speak it
                     if (data.reply && anamClient?.talk) {
+                        console.log('Making avatar speak:', data.reply);
                         anamClient.talk(data.reply);
                         addMessage(data.reply, 'agent');
+                    } else if (!data.reply) {
+                        console.log('No reply from webhook, using Anam brain');
+                        // Let Anam's AI respond if no webhook reply
+                        if (anamClient?.talk) {
+                            anamClient.talk(data.transcription);
+                        }
                     }
+                } else {
+                    console.log('No transcription in response');
                 }
 
                 updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
 
             } catch (error) {
                 console.error('Whisper transcription error:', error);
+                addMessage('خطأ في الاتصال: ' + error.message, 'agent');
                 updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
             }
         }
@@ -886,8 +897,34 @@
         }
 
         callBtn.addEventListener('click', () => isConnected ? endCall() : startCall());
-        micBtn.addEventListener('click', toggleMic);
+
+        // Push-to-Talk: Hold to record, release to send
+        micBtn.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            startPushToTalk();
+        });
+        micBtn.addEventListener('mouseup', (e) => {
+            e.preventDefault();
+            stopPushToTalk();
+        });
+        micBtn.addEventListener('mouseleave', (e) => {
+            // Stop if mouse leaves button while recording
+            if (isRecording) stopPushToTalk();
+        });
+
+        // Touch support for mobile
+        micBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            startPushToTalk();
+        });
+        micBtn.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            stopPushToTalk();
+        });
+
         cameraBtn.addEventListener('click', toggleCamera);
+
+        console.log('App initialized - Push-to-Talk mode');
     </script>
 </body>
 </html>

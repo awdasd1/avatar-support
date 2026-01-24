@@ -4,8 +4,22 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from typing import Optional
 
 from server.services.transcription_service import transcription_service
+from config import settings
 
 router = APIRouter(prefix="/api/transcribe", tags=["transcription"])
+
+
+@router.get("/status")
+async def transcription_status():
+    """Check transcription service status and configuration."""
+    return {
+        "status": "ok",
+        "replicate_configured": bool(settings.replicate_api_token),
+        "replicate_token_preview": settings.replicate_api_token[:10] + "..." if settings.replicate_api_token else None,
+        "openai_configured": bool(settings.openai_api_key),
+        "whisper_url_configured": bool(getattr(settings, 'whisper_api_url', '')),
+        "webhook_enabled": getattr(settings, 'webhook_enabled', False),
+    }
 
 
 @router.post("/audio")
@@ -80,12 +94,33 @@ async def transcribe_and_process(
         Transcription and webhook response
     """
     from server.services.webhook_service import webhook_service
+    from config import settings
 
     try:
         audio_data = await audio.read()
+        print(f"[Transcribe] Received audio: {len(audio_data)} bytes, language: {language}")
 
         if len(audio_data) == 0:
-            raise HTTPException(status_code=400, detail="Empty audio file")
+            return {
+                "status": "error",
+                "error": "ملف صوتي فارغ",
+                "transcription": None,
+                "reply": None,
+            }
+
+        if len(audio_data) < 1000:
+            return {
+                "status": "error",
+                "error": "ملف صوتي قصير جداً",
+                "transcription": None,
+                "reply": None,
+            }
+
+        # Check Replicate token
+        if settings.replicate_api_token:
+            print(f"[Transcribe] Using Replicate (token starts with: {settings.replicate_api_token[:10]}...)")
+        else:
+            print("[Transcribe] No Replicate token, falling back to OpenAI")
 
         # Step 1: Transcribe audio
         text = await transcription_service.transcribe(
@@ -94,9 +129,12 @@ async def transcribe_and_process(
             filename=audio.filename or "audio.webm",
         )
 
+        print(f"[Transcribe] Result: {text}")
+
         if not text:
             return {
                 "status": "transcription_failed",
+                "error": "فشل في تحويل الصوت إلى نص",
                 "transcription": None,
                 "reply": None,
             }
@@ -104,6 +142,7 @@ async def transcribe_and_process(
         # Step 2: Send to webhook if enabled
         reply = None
         if webhook_service.enabled:
+            print(f"[Transcribe] Sending to webhook: {text}")
             response = await webhook_service.on_message_received(
                 session_id=session_id,
                 user_id=user_id,
@@ -112,6 +151,7 @@ async def transcribe_and_process(
             )
             if response:
                 reply = response.get("reply") or response.get("response") or response.get("text")
+                print(f"[Transcribe] Webhook reply: {reply}")
 
         return {
             "status": "success",
@@ -120,4 +160,12 @@ async def transcribe_and_process(
         }
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        print(f"[Transcribe] Error: {e}")
+        import traceback
+        traceback.print_exc()
+        return {
+            "status": "error",
+            "error": str(e),
+            "transcription": None,
+            "reply": None,
+        }

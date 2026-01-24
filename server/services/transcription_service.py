@@ -44,17 +44,21 @@ class TranscriptionService:
             Transcribed text or None if failed
         """
         if not self.replicate_api_token:
+            print("[Replicate] No API token configured")
             return None
 
         try:
             import replicate
+            print(f"[Replicate] Processing {len(audio_data)} bytes of audio...")
 
             # Convert to base64 data URI
             audio_base64 = base64.b64encode(audio_data).decode('utf-8')
             audio_uri = f"data:audio/webm;base64,{audio_base64}"
+            print(f"[Replicate] Created data URI, length: {len(audio_uri)}")
 
             # Run in thread pool to avoid blocking
             def run_replicate():
+                print("[Replicate] Calling API...")
                 output = replicate.run(
                     "vaibhavs10/incredibly-fast-whisper:3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c",
                     input={
@@ -66,6 +70,7 @@ class TranscriptionService:
                         "diarise_audio": False
                     }
                 )
+                print(f"[Replicate] API response: {output}")
                 return output
 
             # Run synchronous Replicate SDK in thread pool
@@ -75,14 +80,20 @@ class TranscriptionService:
             if output:
                 # Output format: {"text": "transcribed text", ...}
                 if isinstance(output, dict):
-                    return output.get('text', '').strip()
+                    text = output.get('text', '').strip()
+                    print(f"[Replicate] Transcription result: {text}")
+                    return text
                 elif isinstance(output, str):
+                    print(f"[Replicate] Transcription result (str): {output}")
                     return output.strip()
 
+            print("[Replicate] No output received")
             return None
 
         except Exception as e:
-            print(f"Replicate Whisper error: {e}")
+            print(f"[Replicate] Error: {e}")
+            import traceback
+            traceback.print_exc()
             return None
 
     async def transcribe_with_openai(
