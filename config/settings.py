@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     whisper_api_url: str = ""  # Custom Whisper endpoint (e.g., incredibly-fast-whisper)
     whisper_language: str = "ar"  # Default transcription language
 
+    # Replicate Configuration (for incredibly-fast-whisper)
+    replicate_api_token: str = ""  # Get from https://replicate.com/account/api-tokens
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Return CORS origins as a list."""
