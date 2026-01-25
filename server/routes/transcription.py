@@ -45,7 +45,7 @@ async def transcribe_audio(
         if len(audio_data) == 0:
             raise HTTPException(status_code=400, detail="Empty audio file")
 
-        text = await transcription_service.transcribe(
+        text, error_detail = await transcription_service.transcribe(
             audio_data=audio_data,
             language=language,
             filename=audio.filename or "audio.webm",
@@ -62,7 +62,7 @@ async def transcribe_audio(
         return {
             "status": "error",
             "text": None,
-            "message": "Failed to transcribe audio",
+            "message": f"Failed to transcribe audio ({error_detail})",
         }
 
     except Exception as e:
@@ -124,18 +124,18 @@ async def transcribe_and_process(
             print("[Transcribe] No Replicate token, falling back to OpenAI")
 
         # Step 1: Transcribe audio
-        text = await transcription_service.transcribe(
+        text, error_detail = await transcription_service.transcribe(
             audio_data=audio_data,
             language=language,
             filename=audio.filename or "audio.webm",
         )
 
-        print(f"[Transcribe] Result: {text}")
+        print(f"[Transcribe] Result: {text}, Error: {error_detail}")
 
         if not text:
             return {
                 "status": "transcription_failed",
-                "error": "فشل في تحويل الصوت إلى نص",
+                "error": f"فشل في تحويل الصوت إلى نص ({error_detail})",
                 "transcription": None,
                 "reply": None,
             }

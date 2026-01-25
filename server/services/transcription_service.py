@@ -192,7 +192,7 @@ class TranscriptionService:
         language: str = 'ar',
         filename: str = 'audio.webm',
         use_custom: bool = False,
-    ) -> Optional[str]:
+    ) -> tuple[Optional[str], str]:
         """
         Transcribe audio to text.
 
@@ -208,22 +208,42 @@ class TranscriptionService:
             use_custom: Use custom Whisper endpoint if available
 
         Returns:
-            Transcribed text or None if failed
+            Tuple of (transcribed text or None, error message)
         """
+        errors = []
+
         # Try Replicate first (fastest)
-        if self.replicate_api_token:
+        if self.replicate_api_token and self.replicate_api_token != "r8_YOUR_TOKEN_HERE":
+            print(f"[Transcribe] Trying Replicate...")
             result = await self.transcribe_with_replicate(audio_data, language)
             if result:
-                return result
+                return result, ""
+            errors.append("Replicate failed")
+        else:
+            print(f"[Transcribe] Replicate token not configured or is placeholder")
+            errors.append("Replicate not configured")
 
         # Try custom Whisper if available
         if use_custom and self.custom_whisper_url:
+            print(f"[Transcribe] Trying Custom Whisper...")
             result = await self.transcribe_with_custom_whisper(audio_data, language)
             if result:
-                return result
+                return result, ""
+            errors.append("Custom Whisper failed")
 
         # Fall back to OpenAI Whisper
-        return await self.transcribe_with_openai(audio_data, language, filename)
+        if self.openai_api_key:
+            print(f"[Transcribe] Trying OpenAI Whisper...")
+            result = await self.transcribe_with_openai(audio_data, language, filename)
+            if result:
+                return result, ""
+            errors.append("OpenAI Whisper failed")
+        else:
+            errors.append("OpenAI not configured")
+
+        error_msg = " | ".join(errors)
+        print(f"[Transcribe] All methods failed: {error_msg}")
+        return None, error_msg
 
 
 # Global service instance
