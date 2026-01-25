@@ -18,6 +18,50 @@ from config import settings
 class TranscriptionService:
     """Service for transcribing audio to Arabic text using Whisper."""
 
+    # Common Whisper hallucination phrases to filter out
+    HALLUCINATION_PHRASES = [
+        "اشتركوا في القناة",
+        "اشترك في القناة",
+        "اشتركوا بالقناة",
+        "اشترك بالقناة",
+        "لا تنسوا الاشتراك",
+        "لا تنسى الاشتراك",
+        "فعلوا الجرس",
+        "فعل الجرس",
+        "شكرا للمشاهدة",
+        "شكراً للمشاهدة",
+        "thanks for watching",
+        "subscribe to the channel",
+        "like and subscribe",
+        "don't forget to subscribe",
+        "مشاهدة ممتعة",
+        "السلام عليكم",  # Only filter if it's the ONLY text
+    ]
+
+    def _clean_hallucinations(self, text: str) -> str:
+        """Remove common Whisper hallucination phrases."""
+        if not text:
+            return text
+
+        cleaned = text.strip()
+
+        # Check if the entire text is just a hallucination phrase
+        for phrase in self.HALLUCINATION_PHRASES:
+            if cleaned.lower() == phrase.lower():
+                print(f"[Transcribe] Filtered hallucination: '{cleaned}'")
+                return ""
+
+        # Remove hallucination phrases from the beginning of text
+        for phrase in self.HALLUCINATION_PHRASES:
+            if cleaned.lower().startswith(phrase.lower()):
+                cleaned = cleaned[len(phrase):].strip()
+                # Remove common separators
+                if cleaned.startswith((',', '،', '.', '-', '–')):
+                    cleaned = cleaned[1:].strip()
+                print(f"[Transcribe] Removed prefix hallucination: '{phrase}'")
+
+        return cleaned.strip()
+
     def __init__(self):
         self.openai_api_key = settings.openai_api_key
         self.replicate_api_token = getattr(settings, 'replicate_api_token', '')
@@ -67,7 +111,8 @@ class TranscriptionService:
                         "language": language,
                         "batch_size": 64,
                         "timestamp": "chunk",
-                        "diarise_audio": False
+                        "diarise_audio": False,
+                        "condition_on_previous_text": False,  # Reduce hallucinations
                     }
                 )
                 print(f"[Replicate] API response: {output}")
@@ -81,11 +126,21 @@ class TranscriptionService:
                 # Output format: {"text": "transcribed text", ...}
                 if isinstance(output, dict):
                     text = output.get('text', '').strip()
-                    print(f"[Replicate] Transcription result: {text}")
-                    return text
+                    print(f"[Replicate] Raw transcription: {text}")
+                    # Clean hallucinations
+                    text = self._clean_hallucinations(text)
+                    if text:
+                        print(f"[Replicate] Cleaned transcription: {text}")
+                        return text
+                    else:
+                        print("[Replicate] Text was only hallucination, discarding")
+                        return None
                 elif isinstance(output, str):
-                    print(f"[Replicate] Transcription result (str): {output}")
-                    return output.strip()
+                    print(f"[Replicate] Raw transcription (str): {output}")
+                    text = self._clean_hallucinations(output.strip())
+                    if text:
+                        return text
+                    return None
 
             print("[Replicate] No output received")
             return None
@@ -132,7 +187,14 @@ class TranscriptionService:
                 )
 
                 if response.status_code == 200:
-                    return response.text.strip()
+                    text = response.text.strip()
+                    print(f"[OpenAI] Raw transcription: {text}")
+                    text = self._clean_hallucinations(text)
+                    if text:
+                        print(f"[OpenAI] Cleaned transcription: {text}")
+                        return text
+                    print("[OpenAI] Text was only hallucination, discarding")
+                    return None
 
                 print(f"OpenAI Whisper error: {response.status_code} - {response.text}")
                 return None
