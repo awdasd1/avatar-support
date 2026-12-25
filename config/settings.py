@@ -12,7 +12,7 @@ class Settings(BaseSettings):
 
     # Anam.ai Configuration
     anam_api_key: str = ""
-    anam_persona_id: str = ""  # Use existing Persona ID (if set, overrides avatar/voice)
+    anam_persona_id: str = "647f0a9d-3442-4624-8af2-fb9f7eb884eb"  # Gabriel persona from Anam Lab
     anam_avatar_id: str = "30fa96d0-26c4-4e55-94a0-517025942e18"  # Default Cara avatar
     anam_voice_id: str = "6bfbe25a-979d-40f3-a92b-5394170af54b"  # Default voice
 

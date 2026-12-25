@@ -342,7 +342,14 @@
                 body: JSON.stringify({ participant_name: 'Widget User', language_code: LANGUAGE })
             });
 
-            if (!response.ok) throw new Error('Failed to create session');
+            if (!response.ok) {
+                let detail = 'Failed to create session';
+                try {
+                    const err = await response.json();
+                    detail = err.detail || detail;
+                } catch (_) {}
+                throw new Error(detail);
+            }
             const sessionData = await response.json();
 
             // Load Anam SDK dynamically

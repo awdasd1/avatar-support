@@ -41,6 +41,9 @@ class AnamService:
         Returns:
             Dictionary containing session token and configuration
         """
+        if not self.api_key:
+            raise ValueError("ANAM_API_KEY is not configured")
+
         # Use existing Persona ID if provided
         if persona_id:
             request_body = {"personaConfig": {"personaId": persona_id}}

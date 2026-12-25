@@ -24,7 +24,7 @@ from server.routes import token_router, session_router, webhook_router, transcri
 # Create FastAPI application
 app = FastAPI(
     title="AI Avatar Agent API",
-    description="Real-time AI Avatar Agent for customer support using LiveKit and Anam.ai",
+    description="Real-time AI Avatar Agent using an Anam Lab persona",
     version="0.1.0",
 )
 
@@ -72,13 +72,11 @@ async def get_info():
     return {
         "name": "AI Avatar Agent API",
         "version": "0.1.0",
-        "description": "Real-time AI Avatar for customer support",
+        "description": "Direct Anam Lab persona avatar",
+        "persona_id": settings.anam_persona_id,
         "endpoints": {
             "create_session": "/api/session/create",
-            "livekit_token": "/api/token/livekit",
             "anam_token": "/api/token/anam",
-            "list_avatars": "/api/token/avatars",
-            "list_voices": "/api/token/voices",
             "health": "/api/session/health",
         },
     }

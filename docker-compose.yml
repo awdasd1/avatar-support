@@ -11,29 +11,13 @@ services:
     environment:
       # Coolify domain routing for this service on internal port 8000
       - SERVICE_FQDN_ANAM_AVATAR_AGENT_8000=${SERVICE_FQDN_ANAM_AVATAR_AGENT_8000:-}
-      # LiveKit Configuration
-      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-}
-      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-}
-      - LIVEKIT_URL=${LIVEKIT_URL:-}
       # Anam.ai Configuration
       - ANAM_API_KEY=${ANAM_API_KEY:-}
-      - ANAM_PERSONA_ID=${ANAM_PERSONA_ID:-}
-      - ANAM_AVATAR_ID=${ANAM_AVATAR_ID:-}
-      - ANAM_VOICE_ID=${ANAM_VOICE_ID:-}
-      # OpenAI Configuration
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANAM_PERSONA_ID=${ANAM_PERSONA_ID:-647f0a9d-3442-4624-8af2-fb9f7eb884eb}
       # Server Configuration
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8000
       - CORS_ORIGINS=${CORS_ORIGINS:-*}
-      # Webhook Configuration (n8n, Make, Zapier, etc.)
-      - WEBHOOK_ENABLED=${WEBHOOK_ENABLED:-false}
-      - WEBHOOK_URL=${WEBHOOK_URL:-}
-      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-}
-      # Whisper / Replicate Configuration
-      - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN:-}
-      - WHISPER_API_URL=${WHISPER_API_URL:-}
-      - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-ar}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/session/health"]
       interval: 30s

@@ -522,11 +522,11 @@
                     </div>
                 </div>
 
-                <!-- Voice Activity Card -->
+                <!-- Microphone Card -->
                 <div class="sidebar-card">
                     <div class="card-header">
                         <div class="card-icon">🎙️</div>
-                        <span class="card-title">التعرف على الصوت</span>
+                        <span class="card-title">المحادثة الصوتية</span>
                     </div>
                     <div class="connection-info">
                         <div class="info-row">
@@ -537,10 +537,8 @@
                             </span>
                         </div>
                         <div class="info-row">
-                            <span class="info-label">مستوى الصوت</span>
-                            <div style="flex: 1; margin-right: 10px; background: rgba(255,255,255,0.1); border-radius: 4px; height: 8px; overflow: hidden;">
-                                <div id="volume-meter" style="height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #fbbf24); transition: width 0.1s;"></div>
-                            </div>
+                            <span class="info-label">المصدر</span>
+                            <span class="info-value">Anam مباشرة</span>
                         </div>
                     </div>
                 </div>
@@ -555,58 +553,21 @@
     </script>
 
     <script defer>
-        // State
         let anamClient = null;
         let localStream = null;
         let isMicMuted = false;
         let isCameraOff = true;
         let isConnected = false;
-        let sessionData = null;
 
-        // Session tracking - Same session_id for entire conversation
-        let currentSessionId = null;
-        let messageCount = 0;
-
-        // Audio Recording for Whisper (Arabic) - Auto VAD Mode
-        let mediaRecorder = null;
-        let audioChunks = [];
-        let audioStream = null;
-        let isRecording = false;
-
-        // Voice Activity Detection (VAD)
-        let audioContext = null;
-        let analyser = null;
-        let vadInterval = null;
-        let silenceStart = null;
-        let isListening = false;
-        let isProcessing = false; // True when waiting for avatar to respond
-        let isSpeaking = false; // True when user is currently speaking
-
-        // VAD Settings
-        const VAD_THRESHOLD = 15; // Volume threshold to detect speech (0-100)
-        const SILENCE_DURATION = 1500; // ms of silence before sending
-        const MIN_SPEECH_DURATION = 500; // Minimum ms of speech to record
-
-        // Generate unique session ID (once per call)
-        function generateSessionId() {
-            const timestamp = Date.now();
-            const random = Math.random().toString(36).substring(2, 8);
-            return `session_${timestamp}_${random}`;
-        }
-
-        // DOM Elements
         const callBtn = document.getElementById('call-btn');
         const micBtn = document.getElementById('mic-btn');
         const cameraBtn = document.getElementById('camera-btn');
-        const avatarVideo = document.getElementById('avatar-video');
-        const avatarAudio = document.getElementById('avatar-audio');
         const userVideo = document.getElementById('user-video');
         const userVideoContainer = document.getElementById('user-video-container');
         const videoPlaceholder = document.getElementById('video-placeholder');
         const chatMessages = document.getElementById('chat-messages');
         const connectionStatus = document.getElementById('connection-status');
         const statusText = document.getElementById('status-text');
-
         const avatarStatusDot = document.getElementById('avatar-status-dot');
         const avatarStatusText = document.getElementById('avatar-status-text');
         const audioStatusDot = document.getElementById('audio-status-dot');
@@ -615,7 +576,6 @@
         const cameraStatusText = document.getElementById('camera-status-text');
         const vadStatusDot = document.getElementById('vad-status-dot');
         const vadStatusText = document.getElementById('vad-status-text');
-        const volumeMeter = document.getElementById('volume-meter');
 
         function updateMainStatus(status, text) {
             connectionStatus.className = 'status-badge ' + status;
@@ -628,11 +588,21 @@
         }
 
         function addMessage(text, type = 'agent') {
+            if (!text) return;
             const msg = document.createElement('div');
             msg.className = 'message ' + type;
             msg.textContent = text;
             chatMessages.appendChild(msg);
             chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        async function readError(response) {
+            try {
+                const data = await response.json();
+                return data.detail || data.message || ('HTTP ' + response.status);
+            } catch (_) {
+                return 'HTTP ' + response.status;
+            }
         }
 
         async function startCall() {
@@ -647,60 +617,44 @@
                     body: JSON.stringify({ participant_name: 'User', language_code: 'ar' })
                 });
 
-                if (!response.ok) throw new Error('Failed to create session');
-                sessionData = await response.json();
-
-                // Generate unique session ID for this entire call
-                currentSessionId = generateSessionId();
-                messageCount = 0;
-                console.log('New call started with session ID:', currentSessionId);
+                if (!response.ok) throw new Error(await readError(response));
+                const sessionData = await response.json();
 
                 let retries = 0;
                 while (!window.AnamSDK && retries < 20) {
                     await new Promise(r => setTimeout(r, 200));
                     retries++;
                 }
-
                 if (!window.AnamSDK) throw new Error('Anam SDK not loaded');
 
                 const { createClient, AnamEvent } = window.AnamSDK;
                 anamClient = createClient(sessionData.anam_session_token);
 
-                anamClient.addListener(AnamEvent.CONNECTION_ESTABLISHED, async () => {
+                anamClient.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
                     isConnected = true;
+                    isMicMuted = false;
                     updateMainStatus('', 'متصل');
                     updateComponentStatus(avatarStatusDot, avatarStatusText, 'green', 'متصل');
                     updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
+                    updateComponentStatus(vadStatusDot, vadStatusText, 'green', 'يستمع إليك');
                     micBtn.disabled = false;
                     cameraBtn.disabled = false;
+                    micBtn.classList.remove('muted');
+                    micBtn.innerHTML = '🎤';
                     callBtn.className = 'control-btn call-end';
                     callBtn.innerHTML = '📵';
                     callBtn.disabled = false;
-
-                    // Log available Anam client methods for debugging
-                    console.log('Anam client connected. Available methods:', Object.getOwnPropertyNames(Object.getPrototypeOf(anamClient)));
-
-                    // Always use Whisper + webhook mode with automatic VAD
-                    // Mute Anam's built-in mic, use our transcription
-                    if (anamClient?.muteInputAudio) {
-                        anamClient.muteInputAudio(true);
-                        console.log('Muted Anam built-in mic for Whisper mode');
-                    }
-
-                    // Initialize audio recording with automatic VAD
-                    await initAudioWithVAD();
-                    micBtn.style.display = 'none'; // Hide mic button - auto VAD handles everything
-                    addMessage('تحدث مباشرة - سأستمع إليك تلقائياً 🎙️', 'agent');
+                    addMessage('تحدث مباشرة مع الشخصية. الميكروفون يعمل عبر Anam.', 'agent');
                 });
 
                 anamClient.addListener(AnamEvent.CONNECTION_CLOSED, () => handleDisconnect());
 
-                // Only listen for persona messages (avatar responses)
-                anamClient.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, async (event) => {
-                    if (event.type === 'persona') {
+                anamClient.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, (event) => {
+                    if (event.type === 'user') {
+                        addMessage(event.text, 'user');
+                    } else if (event.type === 'persona') {
                         addMessage(event.text, 'agent');
                     }
-                    // User messages are now handled via our Whisper transcription
                 });
 
                 anamClient.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
@@ -708,7 +662,6 @@
                 });
 
                 await anamClient.streamToVideoAndAudioElements('avatar-video', 'avatar-audio');
-
             } catch (error) {
                 console.error('Error:', error);
                 updateMainStatus('offline', 'خطأ في الاتصال');
@@ -719,27 +672,19 @@
         }
 
         function handleDisconnect() {
-            // Log session end
-            if (currentSessionId) {
-                console.log(`Session ended: ${currentSessionId} (${messageCount} messages)`);
-            }
-
             isConnected = false;
+            isMicMuted = false;
             updateMainStatus('offline', 'غير متصل');
             updateComponentStatus(avatarStatusDot, avatarStatusText, 'gray', 'غير متصل');
             updateComponentStatus(audioStatusDot, audioStatusText, 'gray', 'غير متصل');
             updateComponentStatus(cameraStatusDot, cameraStatusText, 'gray', 'غير مفعلة');
             updateComponentStatus(vadStatusDot, vadStatusText, 'gray', 'غير نشط');
-            if (volumeMeter) volumeMeter.style.width = '0%';
-
             videoPlaceholder.classList.remove('hidden');
             userVideoContainer.style.display = 'none';
             micBtn.disabled = true;
-            micBtn.style.display = 'flex'; // Show mic button again for next call
             micBtn.innerHTML = '🎤';
             cameraBtn.disabled = true;
             micBtn.classList.remove('muted');
-            micBtn.classList.remove('active');
             cameraBtn.classList.remove('active');
             callBtn.className = 'control-btn call-start';
             callBtn.innerHTML = '📞';
@@ -748,21 +693,39 @@
                 localStream.getTracks().forEach(track => track.stop());
                 localStream = null;
             }
-            // Cleanup audio recording and VAD
-            cleanupAudioRecording();
-
-            // Reset session (new session on next call)
-            currentSessionId = null;
-            messageCount = 0;
         }
 
         async function endCall() {
             if (anamClient) {
-                anamClient.stopStreaming?.();
+                try {
+                    await anamClient.stopStreaming?.();
+                } catch (error) {
+                    console.error('Stop error:', error);
+                }
                 anamClient = null;
             }
             handleDisconnect();
             addMessage('تم إنهاء المكالمة', 'agent');
+        }
+
+        function toggleMic() {
+            if (!isConnected || !anamClient) return;
+            isMicMuted = !isMicMuted;
+            if (anamClient.muteInputAudio) anamClient.muteInputAudio(isMicMuted);
+            micBtn.classList.toggle('muted', isMicMuted);
+            micBtn.innerHTML = isMicMuted ? '🔇' : '🎤';
+            updateComponentStatus(
+                vadStatusDot,
+                vadStatusText,
+                isMicMuted ? 'gray' : 'green',
+                isMicMuted ? 'الميكروفون مكتوم' : 'يستمع إليك'
+            );
+            updateComponentStatus(
+                audioStatusDot,
+                audioStatusText,
+                isMicMuted ? 'gray' : 'green',
+                isMicMuted ? 'مكتوم' : 'نشط'
+            );
         }
 
         async function toggleCamera() {
@@ -791,300 +754,11 @@
             }
         }
 
-        // Audio Recording with Voice Activity Detection (VAD)
-        async function initAudioWithVAD() {
-            try {
-                console.log('Initializing audio with VAD...');
-                audioStream = await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: true,
-                        noiseSuppression: true,
-                        sampleRate: 16000
-                    }
-                });
-                console.log('Got audio stream');
-
-                // Set up Web Audio API for VAD
-                audioContext = new (window.AudioContext || window.webkitAudioContext)();
-                analyser = audioContext.createAnalyser();
-                analyser.fftSize = 512;
-                analyser.smoothingTimeConstant = 0.8;
-
-                const source = audioContext.createMediaStreamSource(audioStream);
-                source.connect(analyser);
-
-                // Check for supported mime types
-                let mimeType = 'audio/webm;codecs=opus';
-                if (!MediaRecorder.isTypeSupported(mimeType)) {
-                    mimeType = 'audio/webm';
-                    if (!MediaRecorder.isTypeSupported(mimeType)) {
-                        mimeType = 'audio/mp4';
-                    }
-                }
-                console.log('Using mime type:', mimeType);
-
-                mediaRecorder = new MediaRecorder(audioStream, { mimeType });
-
-                mediaRecorder.ondataavailable = (event) => {
-                    if (event.data.size > 0) {
-                        audioChunks.push(event.data);
-                    }
-                };
-
-                mediaRecorder.onstop = async () => {
-                    console.log('MediaRecorder stopped, processing', audioChunks.length, 'chunks');
-                    if (audioChunks.length > 0) {
-                        const audioBlob = new Blob(audioChunks, { type: mimeType.split(';')[0] });
-                        console.log('Created audio blob, size:', audioBlob.size);
-                        audioChunks = [];
-
-                        // Only process if blob is meaningful size
-                        if (audioBlob.size > 1000) {
-                            isProcessing = true;
-                            updateComponentStatus(vadStatusDot, vadStatusText, 'yellow', 'جاري المعالجة...');
-                            await sendAudioToWhisper(audioBlob);
-                            isProcessing = false;
-                        }
-                    }
-                    // Resume listening after processing
-                    if (isListening && !isProcessing) {
-                        updateComponentStatus(vadStatusDot, vadStatusText, 'green', 'أستمع...');
-                    }
-                };
-
-                mediaRecorder.onerror = (error) => {
-                    console.error('MediaRecorder error:', error);
-                };
-
-                // Start VAD monitoring
-                startVADMonitoring();
-                console.log('Audio with VAD initialized - Auto listening mode ready');
-
-            } catch (error) {
-                console.error('Failed to initialize audio:', error);
-                addMessage('لا يمكن الوصول إلى الميكروفون: ' + error.message, 'agent');
-            }
-        }
-
-        // Voice Activity Detection monitoring
-        function startVADMonitoring() {
-            if (vadInterval) clearInterval(vadInterval);
-
-            isListening = true;
-            updateComponentStatus(vadStatusDot, vadStatusText, 'green', 'أستمع...');
-
-            const bufferLength = analyser.frequencyBinCount;
-            const dataArray = new Uint8Array(bufferLength);
-            let speechStartTime = null;
-
-            vadInterval = setInterval(() => {
-                if (!analyser || !isListening) return;
-
-                analyser.getByteFrequencyData(dataArray);
-
-                // Calculate average volume
-                let sum = 0;
-                for (let i = 0; i < bufferLength; i++) {
-                    sum += dataArray[i];
-                }
-                const avgVolume = sum / bufferLength;
-                const volumePercent = Math.min(100, (avgVolume / 128) * 100);
-
-                // Update volume meter
-                if (volumeMeter) {
-                    volumeMeter.style.width = volumePercent + '%';
-                }
-
-                // Skip VAD logic if processing a response
-                if (isProcessing) return;
-
-                // Voice detected
-                if (avgVolume > VAD_THRESHOLD) {
-                    silenceStart = null;
-
-                    if (!isRecording && !isProcessing) {
-                        // Start recording
-                        speechStartTime = Date.now();
-                        startRecording();
-                    }
-                } else {
-                    // Silence detected
-                    if (isRecording) {
-                        if (!silenceStart) {
-                            silenceStart = Date.now();
-                        } else if (Date.now() - silenceStart > SILENCE_DURATION) {
-                            // Check if we had enough speech
-                            const speechDuration = speechStartTime ? Date.now() - speechStartTime - SILENCE_DURATION : 0;
-                            if (speechDuration >= MIN_SPEECH_DURATION) {
-                                stopRecording();
-                            } else {
-                                // Too short, cancel recording
-                                cancelRecording();
-                            }
-                            silenceStart = null;
-                            speechStartTime = null;
-                        }
-                    }
-                }
-            }, 100); // Check every 100ms
-        }
-
-        function stopVADMonitoring() {
-            if (vadInterval) {
-                clearInterval(vadInterval);
-                vadInterval = null;
-            }
-            isListening = false;
-            updateComponentStatus(vadStatusDot, vadStatusText, 'gray', 'غير نشط');
-        }
-
-        function startRecording() {
-            if (isRecording || !mediaRecorder || mediaRecorder.state === 'recording') return;
-
-            console.log('VAD: Speech detected, starting recording...');
-            audioChunks = [];
-            mediaRecorder.start(100); // Collect data every 100ms
-            isRecording = true;
-            isSpeaking = true;
-            updateComponentStatus(vadStatusDot, vadStatusText, 'yellow', 'أستمع إليك...');
-            updateComponentStatus(audioStatusDot, audioStatusText, 'yellow', 'جاري التسجيل');
-        }
-
-        function stopRecording() {
-            if (!isRecording || !mediaRecorder || mediaRecorder.state !== 'recording') return;
-
-            console.log('VAD: Silence detected, stopping recording...');
-            mediaRecorder.stop();
-            isRecording = false;
-            isSpeaking = false;
-            updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
-        }
-
-        function cancelRecording() {
-            if (!isRecording || !mediaRecorder) return;
-
-            console.log('VAD: Recording too short, canceling...');
-            mediaRecorder.stop();
-            audioChunks = [];
-            isRecording = false;
-            isSpeaking = false;
-            updateComponentStatus(vadStatusDot, vadStatusText, 'green', 'أستمع...');
-            updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
-        }
-
-        async function sendAudioToWhisper(audioBlob) {
-            console.log('sendAudioToWhisper called, blob size:', audioBlob.size);
-
-            if (audioBlob.size < 1000) {
-                console.log('Audio too short, skipping');
-                updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
-                return;
-            }
-
-            try {
-                updateComponentStatus(audioStatusDot, audioStatusText, 'yellow', 'جاري التحويل...');
-                updateComponentStatus(vadStatusDot, vadStatusText, 'yellow', 'جاري المعالجة...');
-
-                // Increment message count for this session
-                messageCount++;
-
-                const formData = new FormData();
-                formData.append('audio', audioBlob, 'recording.webm');
-                formData.append('session_id', currentSessionId);  // Same session_id for entire call
-                formData.append('user_id', 'user');
-                formData.append('language', 'ar');
-                formData.append('message_number', messageCount.toString());
-
-                console.log(`Sending message #${messageCount} to /api/transcribe/process (session: ${currentSessionId})...`);
-                const response = await fetch('/api/transcribe/process', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                console.log('Response status:', response.status);
-                const data = await response.json();
-                console.log('Response data:', data);
-
-                if (data.error) {
-                    console.error('Server error:', data.error);
-                    addMessage('خطأ: ' + data.error, 'agent');
-                } else if (data.transcription) {
-                    // Show user's Arabic message
-                    addMessage(data.transcription, 'user');
-
-                    // If we got a reply from n8n webhook, make avatar speak it
-                    if (data.reply && anamClient?.talk) {
-                        console.log('Making avatar speak webhook reply:', data.reply);
-                        updateComponentStatus(vadStatusDot, vadStatusText, 'yellow', 'الأفاتار يتحدث...');
-                        anamClient.talk(data.reply);
-                        addMessage(data.reply, 'agent');
-                    } else if (!data.reply) {
-                        // No webhook reply
-                        console.log('No webhook reply received');
-                        addMessage('⚠️ لم يتم تكوين webhook - يرجى إعداد n8n للحصول على الردود', 'agent');
-                    }
-                } else {
-                    console.log('No transcription in response');
-                    // Don't show error for short/silent audio
-                }
-
-                updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
-                updateComponentStatus(vadStatusDot, vadStatusText, 'green', 'أستمع...');
-
-            } catch (error) {
-                console.error('Whisper transcription error:', error);
-                addMessage('خطأ في الاتصال: ' + error.message, 'agent');
-                updateComponentStatus(audioStatusDot, audioStatusText, 'green', 'نشط');
-                updateComponentStatus(vadStatusDot, vadStatusText, 'green', 'أستمع...');
-            }
-        }
-
-        function cleanupAudioRecording() {
-            // Stop VAD monitoring
-            stopVADMonitoring();
-
-            if (mediaRecorder) {
-                if (mediaRecorder.state === 'recording') {
-                    mediaRecorder.stop();
-                }
-                mediaRecorder = null;
-            }
-            if (audioStream) {
-                audioStream.getTracks().forEach(track => track.stop());
-                audioStream = null;
-            }
-            if (audioContext) {
-                audioContext.close();
-                audioContext = null;
-                analyser = null;
-            }
-            audioChunks = [];
-            isRecording = false;
-            isProcessing = false;
-            isSpeaking = false;
-        }
-
         callBtn.addEventListener('click', () => isConnected ? endCall() : startCall());
         cameraBtn.addEventListener('click', toggleCamera);
+        micBtn.addEventListener('click', toggleMic);
 
-        // Mic button can be used to manually trigger if needed (optional)
-        micBtn.addEventListener('click', () => {
-            if (!isConnected) return;
-            // Toggle listening pause/resume
-            if (isListening) {
-                stopVADMonitoring();
-                micBtn.classList.add('muted');
-                micBtn.innerHTML = '🔇';
-                addMessage('تم إيقاف الاستماع', 'agent');
-            } else {
-                startVADMonitoring();
-                micBtn.classList.remove('muted');
-                micBtn.innerHTML = '🎤';
-                addMessage('تم استئناف الاستماع', 'agent');
-            }
-        });
-
-        console.log('App initialized - Auto VAD mode');
+        console.log('App initialized - Direct Anam persona mode');
     </script>
 </body>
 </html>

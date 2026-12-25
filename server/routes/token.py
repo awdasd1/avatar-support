@@ -79,7 +79,10 @@ async def get_anam_token(request: AnamTokenRequest):
     This token allows direct WebRTC connection to Anam's avatar service.
     """
     try:
+        from config import settings
+
         result = await anam_service.create_session_token(
+            persona_id=settings.anam_persona_id or None,
             persona_name=request.persona_name,
             system_prompt=request.system_prompt,
             avatar_id=request.avatar_id,
