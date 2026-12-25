@@ -1,33 +1,42 @@
-version: '3.8'
-
 services:
   anam-avatar-agent:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: anam-avatar-agent
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+    # Coolify routes traffic through its proxy. Do not publish host ports:
+    # binding 8000 on the server conflicts with Coolify itself.
+    expose:
+      - "8000"
     environment:
+      # Coolify domain routing for this service on internal port 8000
+      - SERVICE_FQDN_ANAM_AVATAR_AGENT_8000=${SERVICE_FQDN_ANAM_AVATAR_AGENT_8000:-}
       # LiveKit Configuration
-      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
-      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
-      - LIVEKIT_URL=${LIVEKIT_URL}
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-}
+      - LIVEKIT_URL=${LIVEKIT_URL:-}
       # Anam.ai Configuration
-      - ANAM_API_KEY=${ANAM_API_KEY}
-      - ANAM_PERSONA_ID=${ANAM_PERSONA_ID}
+      - ANAM_API_KEY=${ANAM_API_KEY:-}
+      - ANAM_PERSONA_ID=${ANAM_PERSONA_ID:-}
       - ANAM_AVATAR_ID=${ANAM_AVATAR_ID:-}
       - ANAM_VOICE_ID=${ANAM_VOICE_ID:-}
       # OpenAI Configuration
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       # Server Configuration
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8000
       - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      # Webhook Configuration (n8n, Make, Zapier, etc.)
+      - WEBHOOK_ENABLED=${WEBHOOK_ENABLED:-false}
+      - WEBHOOK_URL=${WEBHOOK_URL:-}
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-}
+      # Whisper / Replicate Configuration
+      - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN:-}
+      - WHISPER_API_URL=${WHISPER_API_URL:-}
+      - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-ar}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/session/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
+      start_period: 15s

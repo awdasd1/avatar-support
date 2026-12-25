@@ -6,18 +6,18 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     # LiveKit Configuration
-    livekit_api_key: str
-    livekit_api_secret: str
-    livekit_url: str
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
+    livekit_url: str = ""
 
     # Anam.ai Configuration
-    anam_api_key: str
+    anam_api_key: str = ""
     anam_persona_id: str = ""  # Use existing Persona ID (if set, overrides avatar/voice)
     anam_avatar_id: str = "30fa96d0-26c4-4e55-94a0-517025942e18"  # Default Cara avatar
     anam_voice_id: str = "6bfbe25a-979d-40f3-a92b-5394170af54b"  # Default voice
 
     # OpenAI Configuration
-    openai_api_key: str
+    openai_api_key: str = ""
 
     # Server Configuration
     server_host: str = "0.0.0.0"
